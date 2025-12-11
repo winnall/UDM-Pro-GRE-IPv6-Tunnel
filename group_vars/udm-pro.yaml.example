@@ -1,0 +1,45 @@
+---
+# UDM Pro GRE IPv6 Tunnel Configuration
+# Copy this file to udm-pro.yaml and fill in your actual values
+
+# GRE Tunnel Configuration
+gre_remote_endpoint: "YOUR_GRE_ENDPOINT_IP"        # Your GRE provider's endpoint IP
+gre_local_ipv4: "YOUR_INNER_IPV4/30"               # Your assigned inner IPv4 address
+gre_remote_ipv4: "PROVIDER_INNER_IPV4/30"          # Provider's inner IPv4 address
+gre_local_ipv6: "YOUR_INNER_IPV6/126"              # Your assigned inner IPv6 address
+gre_remote_ipv6: "PROVIDER_INNER_IPV6/126"         # Provider's inner IPv6 address
+routed_prefix: "YOUR_ROUTED_PREFIX/48"             # Your assigned routed IPv6 prefix
+
+# Network Interface Configuration
+lan_interface: "br0"                               # UDM Pro LAN bridge interface
+wan_interface: "eth9"                              # UDM Pro WAN interface
+gre_interface: "gre1"                              # GRE tunnel interface name (UDM Pro kernel workaround)
+
+# Paths (UDM Pro specific)
+boot_script_path: "/mnt/data/on_boot.d/10-gre6-tunnel.sh"
+monitor_script_path: "/mnt/data/on_boot.d/11-gre6-monitor.sh"
+log_file: "/var/log/gre6-tunnel.log"
+radvd_config_path: "/etc/radvd.conf"
+
+# VLAN Configuration (optional)
+vlans:
+  - id: 72
+    name: "VLAN72"
+    description: "Main VLAN with IPv6"
+    ipv6_subnet: "YOUR_VLAN_SUBNET/64"
+  - id: 10
+    name: "VLAN10"
+    description: "Additional VLAN"
+    ipv6_subnet: "YOUR_VLAN_SUBNET/64"
+  - id: 20
+    name: "VLAN20"
+    description: "Additional VLAN"
+    ipv6_subnet: "YOUR_VLAN_SUBNET/64"
+
+# IPv6 DNS Servers (optional)
+dns_servers:
+  - "2001:4860:4860::8888"
+  - "2001:4860:4860::8844"
+
+# Monitoring Configuration
+monitor_interval: 5                                 # Minutes between health checks

@@ -1,0 +1,10 @@
+# Lima VM parameters
+lima_vm_name: openwrt-builder
+
+# Location of the Lima config file (relative to project root)
+lima_config_file: "{{ playbook_dir | dirname }}/roles/mac-lima/files/lima-openwrt-builder.yaml"
+
+# OpenWrt Git settings
+openwrt_git_url: "https://github.com/openwrt/openwrt.git"
+openwrt_git_tag: "v24.10.4"
+openwrt_dir: "/home/ubuntu/openwrt"

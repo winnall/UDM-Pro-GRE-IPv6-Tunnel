@@ -1,0 +1,49 @@
+---
+# Non-sensitive Configuration for UDM Pro GRE IPv6 Tunnel
+# This file contains configuration that can be safely committed to version control
+# Sensitive values are imported from secrets.yaml
+
+# GRE Interface Configuration
+gre_interface: "gre-ipv6"       # New interface name (migrated from gre6)
+gre_mtu: 1476                   # MTU as specified in document
+
+# Network Interfaces
+lan_interface: "br0"
+wan_interface: "eth9"
+
+# Script Paths
+boot_script_path: "/mnt/data/on_boot.d/10-gre-ipv6.sh"
+log_file: "/var/log/gre-ipv6-tunnel.log"
+
+# Multi-VLAN Configuration - All discovered VLANs
+vlan_interfaces:
+  - name: "br0"
+    vlan_num: "4"
+    description: "Main LAN (192.168.4.0/22)"
+  - name: "br8"
+    vlan_num: "8"
+    description: "VLAN 8"
+  - name: "br24"
+    vlan_num: "24"
+    description: "VLAN 24"
+  - name: "br32"
+    vlan_num: "32"
+    description: "VLAN 32"
+  - name: "br48"
+    vlan_num: "48"
+    description: "VLAN 48"
+  - name: "br56"
+    vlan_num: "56"
+    description: "VLAN 56"
+  - name: "br64"
+    vlan_num: "64"
+    description: "VLAN 64"
+  - name: "br72"
+    vlan_num: "72"
+    description: "VLAN 72"
+  - name: "br104"
+    vlan_num: "104"
+    description: "VLAN 104"
+  - name: "br160"
+    vlan_num: "160"
+    description: "VLAN 160"

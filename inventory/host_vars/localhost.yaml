@@ -1,0 +1,3 @@
+---
+lima_vm_name: "openwrt-builder"
+lima_config_file: "{{ playbook_dir | dirname }}/roles/mac-lima/files/lima-openwrt-builder.yaml"

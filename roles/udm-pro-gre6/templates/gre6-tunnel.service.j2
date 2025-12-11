@@ -1,0 +1,16 @@
+[Unit]
+Description=GRE6 Tunnel Setup Service
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart={{ boot_script_path }}
+RemainAfterExit=yes
+Restart=on-failure
+RestartSec=30
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

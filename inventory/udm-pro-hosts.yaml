@@ -1,0 +1,11 @@
+all:
+  children:
+    local_mac:
+      hosts:
+        localhost:
+          ansible_connection: local
+    udm_pro:
+      hosts:
+        udm-pro:
+          ansible_user: root
+          ansible_ssh_common_args: "-o StrictHostKeyChecking=no"

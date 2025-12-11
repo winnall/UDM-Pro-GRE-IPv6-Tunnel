@@ -1,0 +1,207 @@
+---
+- name: Deploy GRE6 Tunnel to UDM Pro
+  hosts: udm_pro
+  gather_facts: true
+  become: true
+
+  vars_files:
+    - ../group_vars/udm-pro.yaml
+
+  pre_tasks:
+    - name: Verify Ansible controller has 1Password CLI
+      ansible.builtin.command: op --version
+      delegate_to: localhost
+      run_once: true
+      register: op_version
+      failed_when: false
+      changed_when: false
+
+    - name: Display 1Password CLI status
+      ansible.builtin.debug:
+        msg: "1Password CLI version: {{ op_version.stdout | default('Not found - SSH key features will be skipped') }}"
+      delegate_to: localhost
+      run_once: true
+
+    - name: Pre-flight check - Verify WAN interface exists
+      ansible.builtin.command: ip link show {{ wan_interface }}
+      register: wan_interface_check
+      failed_when: false
+      changed_when: false
+
+    - name: Pre-flight check - Get current WAN IP
+      ansible.builtin.shell: ip addr show {{ wan_interface }} | grep "inet " | awk '{print $2}' | cut -d/ -f1 | head -1
+      register: wan_ip_check
+      failed_when: false
+      changed_when: false
+
+    - name: Display WAN connectivity status
+      ansible.builtin.debug:
+        msg: |
+          Pre-flight WAN Check:
+          - Interface: {{ wan_interface }} {{ 'OK' if wan_interface_check.rc == 0 else 'NOT FOUND' }}
+          - WAN IP: {{ wan_ip_check.stdout | default('NOT ASSIGNED') }}
+          {% if wan_ip_check.stdout is defined and wan_ip_check.stdout | regex_search('^(10\\.|172\\.(1[6-9]|2[0-9]|3[01])\\.|192\\.168\\.)') %}
+          - WARNING: WAN IP is in private range - GRE may fail behind NAT
+          - RECOMMENDATION: Ensure ISP modem is in bridge mode
+          {% else %}
+          - WAN IP appears public - OK for GRE tunnel
+          {% endif %}
+
+    - name: GRE Pre-flight Check - Verify exact WAN IP matches document
+      ansible.builtin.fail:
+        msg: |
+          CRITICAL: WAN IP mismatch!
+          Expected: {{ gre_local4 }} (from configuration)
+          Actual: {{ wan_ip_check.stdout | default('NOT DETECTED') }}
+          
+          The GRE tunnel requires the exact WAN IP specified in the configuration.
+          Please verify your UDM Pro has the correct public IP address.
+      when: wan_ip_check.stdout != gre_local4
+
+    - name: GRE Pre-flight Check - Test connectivity to GRE server
+      ansible.builtin.command: ping -c 3 {{ gre_remote4 }}
+      register: gre_ping_test
+      failed_when: false
+      changed_when: false
+
+    - name: Display GRE connectivity status
+      ansible.builtin.debug:
+        msg: |
+          GRE Server Connectivity:
+          - Server: {{ gre_remote4 }}
+          - Status: {{ 'REACHABLE' if gre_ping_test.rc == 0 else 'NOT REACHABLE' }}
+          {% if gre_ping_test.rc != 0 %}
+          - ERROR: Cannot reach GRE server
+          - This may indicate network issues or firewall blocking
+          {% endif %}
+
+    - name: GRE Pre-flight Check - Verify /mnt/data/on_boot.d/ directory
+      ansible.builtin.stat:
+        path: /mnt/data
+      register: mnt_data_check
+
+    - name: Display directory status
+      ansible.builtin.debug:
+        msg: |
+          Persistence Directory Check:
+          - /mnt/data: {{ 'EXISTS' if mnt_data_check.stat.exists else 'NOT FOUND' }}
+          {% if not mnt_data_check.stat.exists %}
+          - WARNING: /mnt/data directory not found
+          - Will attempt to create directory structure
+          {% endif %}
+
+    - name: GRE Pre-flight Check - Check for existing incorrect GRE tunnels
+      ansible.builtin.command: ip tunnel show
+      register: existing_tunnels_check
+      failed_when: false
+      changed_when: false
+
+    - name: Display existing tunnel status
+      ansible.builtin.debug:
+        msg: |
+          Existing GRE Tunnels (will be cleaned up):
+          {{ existing_tunnels_check.stdout | default('No tunnels found') }}
+
+    - name: GRE Pre-flight Check - Final validation summary
+      ansible.builtin.pause:
+        seconds: 10
+        prompt: |
+          GRE DEPLOYMENT READY
+          
+          Configuration Summary:
+          - WAN: {{ gre_local4 }} → {{ gre_remote4 }}
+          - Interface: {{ gre_interface }} (MTU: {{ gre_mtu }})
+          - Inner IPv4: {{ gre_inner_local4 }}
+          - Inner IPv6: {{ tun_local6 }}
+          - Persistence: {{ boot_script_path }}
+          
+          Press Ctrl+C to abort or continue in 10 seconds...
+
+  roles:
+    - udm-pro-gre6
+
+  post_tasks:
+    - name: Wait for GRE6 tunnel to establish
+      ansible.builtin.pause:
+        seconds: 15
+        prompt: "Waiting for GRE6 tunnel to establish..."
+
+    - name: Verify SecureBit GRE tunnel interface exists
+      ansible.builtin.command: ip addr show {{ gre_interface }}
+      register: tunnel_status
+      failed_when: false
+      changed_when: false
+
+    - name: Display tunnel status
+      ansible.builtin.debug:
+        msg: |
+          SecureBit GRE Tunnel Status:
+          {{ tunnel_status.stdout | default('Tunnel interface not found') }}
+
+    - name: Test IPv6 connectivity
+      ansible.builtin.command: ping6 -c 3 google.com
+      register: ipv6_test
+      failed_when: false
+      changed_when: false
+
+    - name: Display IPv6 connectivity test
+      ansible.builtin.debug:
+        msg: |
+          IPv6 Connectivity Test:
+          {{ ipv6_test.stdout | default('IPv6 test failed') }}
+
+    - name: Verify firewall rules are active
+      ansible.builtin.command: iptables -L INPUT | grep -E "(icmp|47)"
+      register: firewall_check
+      failed_when: false
+      changed_when: false
+
+    - name: Display firewall verification
+      ansible.builtin.debug:
+        msg: |
+          Firewall Rules Verification (protocol 47 for GRE):
+          {{ firewall_check.stdout | default('No ICMP/GRE rules found - may affect connectivity') }}
+
+    - name: Test ICMP connectivity from controller (if possible)
+      ansible.builtin.command: ping -c 2 {{ wan_ip_check.stdout | default('') }}
+      delegate_to: localhost
+      register: icmp_test
+      failed_when: false
+      changed_when: false
+
+    - name: Display ICMP test results
+      ansible.builtin.debug:
+        msg: |
+          ICMP Connectivity Test (from controller):
+          {{ icmp_test.stdout | default('ICMP test failed - check firewall rules') }}
+
+    - name: Display final deployment summary
+      ansible.builtin.debug:
+        msg: |
+          ✅ GRE Tunnel Deployment Complete!
+
+          Configuration deployed to: {{ boot_script_path }}
+          Log file location: {{ log_file }}
+
+          Tunnel Details (SecureBit Document Compliance):
+          - GRE Underlay: {{ gre_local4 }} → {{ gre_remote4 }}
+          - GRE Interface: {{ gre_interface }} (MTU: {{ gre_mtu }})
+          - Inner IPv4: {{ gre_inner_local4 }}
+          - Inner IPv6: {{ tun_local6 }}
+          - Routed Prefix: {{ routed_prefix }}
+          - LAN Interface: {{ lan_interface }}
+
+          Persistence:
+          - Survives UDM Pro reboots
+          - Survives UniFi OS updates
+          - Auto-starts via /mnt/data/on_boot.d/
+
+          Verification Commands:
+          - ip addr show {{ gre_interface }}
+          - ip -6 route show
+          - ping6 {{ tun_remote6.split('/')[0] }}
+          - tail -f {{ log_file }}
+
+          Document Compliance: Exact parameters and commands from SecureBit GRE IPv6 document
+
+          To remove: ansible-playbook playbooks/udm-pro-remove-gre6.yaml

@@ -1,0 +1,108 @@
+#!/bin/bash
+# GRE IPv6 Tunnel Monitoring Script for UDM Pro
+# Monitors tunnel status and performs automatic recovery
+
+set -euo pipefail
+
+# Configuration variables from Ansible
+GRE_REMOTE="{{ gre_remote4 }}"
+TUN_LOCAL6="{{ tun_local6 }}"
+TUN_REMOTE6="{{ tun_remote6 }}"
+ROUTED_PREFIX="{{ routed_prefix }}"
+LAN_INTERFACE="{{ lan_interface }}"
+GRE_INTERFACE="{{ gre_interface }}"
+LOG_FILE="{{ log_file }}"
+SETUP_SCRIPT="{{ boot_script_path }}"
+
+# Logging function
+log() {
+    echo "[$(date '+%Y-%m-%d %H:%M:%S')] $1" | tee -a "$LOG_FILE"
+}
+
+# Check if GRE tunnel interface exists and is up
+check_tunnel_interface() {
+    if ! ip link show "$GRE_INTERFACE" &>/dev/null; then
+        log "❌ GRE tunnel interface $GRE_INTERFACE does not exist"
+        return 1
+    fi
+    
+    if ! ip link show "$GRE_INTERFACE" | grep -q "UP"; then
+        log "❌ GRE tunnel interface $GRE_INTERFACE is not up"
+        return 1
+    fi
+    
+    return 0
+}
+
+# Check if IPv6 addresses are assigned to tunnel
+check_tunnel_addresses() {
+    if ! ip -6 addr show "$GRE_INTERFACE" | grep -q "{{ tun_local6 | regex_replace('/.*$', '') }}"; then
+        log "❌ IPv6 address {{ tun_local6 | regex_replace('/.*$', '') }} not assigned to $GRE_INTERFACE"
+        return 1
+    fi
+    
+    if ! ip addr show "$GRE_INTERFACE" | grep -q "{{ gre_inner_local4 | regex_replace('/.*$', '') }}"; then
+        log "❌ IPv4 address {{ gre_inner_local4 | regex_replace('/.*$', '') }} not assigned to $GRE_INTERFACE"
+        return 1
+    fi
+    
+    return 0
+}
+
+# Check if routed prefix is assigned to LAN
+check_lan_prefix() {
+    if ! ip -6 addr show "$LAN_INTERFACE" | grep -q "{{ routed_prefix | regex_replace('/48$', '') }}:4::1/64"; then
+        log "❌ Routed prefix {{ routed_prefix | regex_replace('/48$', '') }}:4::1/64 not assigned to LAN interface $LAN_INTERFACE"
+        return 1
+    fi
+    
+    return 0
+}
+
+# Check if default IPv6 route exists
+check_ipv6_route() {
+    if ! ip -6 route show | grep -q "default.*$GRE_INTERFACE"; then
+        log "❌ Default IPv6 route via $GRE_INTERFACE not found"
+        return 1
+    fi
+    
+    return 0
+}
+
+# Test connectivity to GRE endpoint
+test_connectivity() {
+    if ! ping6 -c 1 -W 5 "{{ tun_remote6 | regex_replace('/.*$', '') }}" &>/dev/null; then
+        log "❌ Cannot ping GRE endpoint {{ tun_remote6 | regex_replace('/.*$', '') }} - initiating recovery"
+        return 1
+    fi
+    
+    log "✅ GRE endpoint connectivity verified"
+    return 0
+}
+
+# Main monitoring function
+main() {
+    log "GRE IPv6 tunnel monitoring check"
+    
+    # Check all components
+    if check_tunnel_interface && \
+       check_tunnel_addresses && \
+       check_lan_prefix && \
+       check_ipv6_route && \
+       test_connectivity; then
+        log "✅ GRE IPv6 tunnel status: OK"
+        exit 0
+    else
+        log "❌ GRE IPv6 tunnel status: FAILED - running recovery script"
+        if [ -x "$SETUP_SCRIPT" ]; then
+            log "Executing recovery script: $SETUP_SCRIPT"
+            exec "$SETUP_SCRIPT"
+        else
+            log "❌ Recovery script $SETUP_SCRIPT not found or not executable"
+            exit 1
+        fi
+    fi
+}
+
+# Run main function
+main "$@"

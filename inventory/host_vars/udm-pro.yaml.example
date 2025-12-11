@@ -1,0 +1,21 @@
+---
+# ALL SENSITIVE CONFIGURATION VALUES FOR UDM PRO GRE IPv6 TUNNEL
+# Copy this file to udm-pro-gateway.yaml and fill in your actual values
+# THIS IS THE SINGLE FILE THAT CONTAINS ALL SENSITIVE INFORMATION
+# DO NOT COMMIT the actual udm-pro-gateway.yaml file to version control
+
+# UDM Pro Connection
+ansible_host: "YOUR_UDM_IP"            # Your UDM Pro IP address (usually 192.168.1.1)
+
+# GRE Tunnel Endpoints
+gre_local4: "YOUR_WAN_IPV4"        # Your UDM Pro WAN IPv4 address
+gre_remote4: "YOUR_GRE_SERVER_IPV4"      # Your provider's GRE server IPv4
+
+# GRE Inner IPv4 Network
+gre_inner_local4: "YOUR_INNER_LOCAL_IPV4/30"   # Your inner IPv4 address
+gre_inner_remote4: "YOUR_INNER_REMOTE_IPV4/30" # Provider's inner IPv4 address
+
+# GRE Inner IPv6 Network
+tun_local6: "YOUR_TUNNEL_LOCAL_IPV6/126"       # Your tunnel IPv6 address
+tun_remote6: "YOUR_TUNNEL_REMOTE_IPV6/126"     # Provider's tunnel IPv6 address
+routed_prefix: "YOUR_ROUTED_IPV6_PREFIX/48"    # Your routed IPv6 prefix

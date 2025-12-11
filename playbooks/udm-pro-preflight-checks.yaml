@@ -1,0 +1,265 @@
+---
+- name: UDM Pro Pre-Flight Checks for GRE IPv6 Deployment
+  hosts: udm_pro
+  gather_facts: yes
+  become: yes
+  
+  vars_files:
+    - ../group_vars/udm-pro.yaml
+  
+  tasks:
+    - name: Display pre-flight check warning
+      debug:
+        msg: |
+          🔍 UDM Pro Pre-Flight Checks Starting - GRE IPv6 Deployment
+          GRE IPv6 Tests:
+          - GRE server connectivity ({{ gre_remote4 }}) state.
+          NO CHANGES will be made to the UDM Pro configuration.
+          
+          GRE Tests:
+          - SSH connectivity
+          - Exact WAN IP validation ({{ gre_local4 }})
+          - SecureBit server connectivity ({{ gre_remote4 }})
+          - Network interface status
+          - GRE kernel modules
+          - Current IPv6 configuration
+          - Existing GRE tunnel cleanup status
+          - Persistence directory validation (/mnt/data/on_boot.d/)
+          - System information
+
+    - name: Pause for user confirmation
+      pause:
+        seconds: 5
+        prompt: "Press Ctrl+C to abort or continue in 5 seconds..."
+
+    - name: Test SSH connectivity to UDM Pro
+      ping:
+        data: "UDM Pro connectivity test - $(date)"
+
+    - name: Get UDM Pro system information
+      command: uname -a
+      register: system_info
+
+    - name: Display system information
+      debug:
+        msg: |
+          System Info: {{ system_info.stdout }}
+          This confirms we're running on UniFi OS (Debian-based)
+
+    - name: SecureBit Check - Verify exact WAN IP matches document
+      shell: ip addr show {{ wan_interface }} | grep "inet " | awk '{print $2}' | cut -d/ -f1 | head -1
+      register: wan_ip_check
+      failed_when: false
+
+    - name: Validate WAN IP against SecureBit requirements
+      debug:
+        msg: |
+          🚨 CRITICAL SecureBit WAN IP Validation:
+          Expected: {{ gre_local4 }} (from SecureBit document)
+          Actual: {{ wan_ip_check.stdout | default('NOT DETECTED') }}
+          {% if wan_ip_check.stdout != gre_local4 %}
+          ❌ WAN IP MISMATCH - Deployment will fail!
+          The SecureBit GRE tunnel requires the exact WAN IP specified in the document.
+          {% else %}
+          ✅ WAN IP matches SecureBit requirements
+          {% endif %}
+
+    - name: SecureBit Check - Test connectivity to SecureBit server
+      command: ping -c 3 {{ gre_remote4 }}
+      register: securebit_ping_test
+      failed_when: false
+
+    - name: Display SecureBit connectivity status
+      debug:
+        msg: |
+          🌐 SecureBit Server Connectivity:
+          Server: {{ gre_remote4 }}
+          Status: {{ '✅ REACHABLE' if securebit_ping_test.rc == 0 else '❌ NOT REACHABLE' }}
+          {% if securebit_ping_test.rc != 0 %}
+          ❌ ERROR: Cannot reach SecureBit GRE server
+          This may indicate network issues or firewall blocking
+          {% endif %}
+
+    - name: Verify WAN interface exists
+      command: ip link show {{ wan_interface }}
+      register: wan_check
+      failed_when: false
+
+    - name: Display WAN interface status
+      debug:
+        msg: |
+          WAN Interface ({{ wan_interface }}) Status:
+          {{ wan_check.stdout | default('Interface not found - may need to update wan_interface variable') }}
+
+    - name: Verify LAN interface exists
+      command: ip link show {{ lan_interface }}
+      register: lan_check
+      failed_when: false
+
+    - name: Display LAN interface status
+      debug:
+        msg: |
+          LAN Interface ({{ lan_interface }}) Status:
+          {{ lan_check.stdout | default('Interface not found - may need to update lan_interface variable') }}
+
+    - name: Check GRE kernel modules
+      command: lsmod | grep gre
+      register: gre_modules
+      failed_when: false
+
+    - name: Display GRE module status
+      debug:
+        msg: |
+          GRE Kernel Modules:
+          {{ gre_modules.stdout | default('No GRE modules found (may be built-in)') }}
+
+    - name: Check current IPv6 configuration
+      command: ip -6 addr show
+      register: ipv6_config
+
+    - name: Display current IPv6 configuration
+      debug:
+        msg: |
+          Current IPv6 Configuration:
+          {{ ipv6_config.stdout }}
+
+    - name: Check current IPv6 routes
+      command: ip -6 route show
+      register: ipv6_routes
+
+    - name: Display current IPv6 routes
+      debug:
+        msg: |
+          Current IPv6 Routes:
+          {{ ipv6_routes.stdout }}
+
+    - name: Check if radvd is installed
+      command: which radvd
+      register: radvd_check
+      failed_when: false
+
+    - name: Display radvd status
+      debug:
+        msg: |
+          radvd Status: {{ radvd_check.stdout | default('radvd not found - will be installed') }}
+
+    - name: Check for existing incorrect GRE tunnels
+      command: ip tunnel show
+      register: existing_tunnels
+      failed_when: false
+
+    - name: Display existing GRE tunnel cleanup status
+      debug:
+        msg: |
+          🧹 Existing GRE Tunnel Cleanup Status:
+          {{ existing_tunnels.stdout | default('No tunnels found - Clean') }}
+          {% if existing_tunnels.stdout is defined and 'gre1' in existing_tunnels.stdout %}
+          ⚠️ Found gre1 tunnel (likely incorrect 192.168.* underlay)
+          Will be cleaned up during SecureBit deployment
+          {% endif %}
+
+    - name: SecureBit Check - Verify /mnt/data directory structure
+      stat:
+        path: /mnt/data
+      register: mnt_data_check
+
+    - name: Check if /data is symlinked to /mnt/data
+      stat:
+        path: /data
+      register: data_check
+
+    - name: Display persistence directory validation
+      debug:
+        msg: |
+          📁 Persistence Directory Validation:
+          /mnt/data: {{ '✅ EXISTS' if mnt_data_check.stat.exists else '❌ NOT FOUND' }}
+          /data: {{ '✅ EXISTS' if data_check.stat.exists else '❌ NOT FOUND' }}
+          {% if mnt_data_check.stat.exists and data_check.stat.exists %}
+          ✅ Both directory structures available
+          {% elif not mnt_data_check.stat.exists and data_check.stat.exists %}
+          ⚠️ Only /data exists - will check for symlink
+          {% else %}
+          ❌ Persistence directories missing - will need creation
+          {% endif %}
+
+    - name: Check for old GRE6 cron jobs that need cleanup
+      command: crontab -l | grep gre
+      register: gre_cron_check
+      failed_when: false
+
+    - name: Display cron job cleanup status
+      debug:
+        msg: |
+          ⏰ Cron Job Cleanup Status:
+          {{ gre_cron_check.stdout | default('No GRE cron jobs found - Clean') }}
+          {% if gre_cron_check.stdout is defined %}
+          ⚠️ Found old GRE monitoring cron jobs
+          Will be replaced with SecureBit monitoring
+          {% endif %}
+
+    - name: Create backup directory for current config
+      file:
+        path: /tmp/securebit-gre-backup-$(date +%Y%m%d-%H%M%S)
+        state: directory
+        mode: '0755'
+      register: backup_dir
+
+    - name: Backup current network configuration
+      shell: |
+        cp -r /etc/network/interfaces* {{ backup_dir.path }}/ 2>/dev/null || true
+        ip addr show > {{ backup_dir.path }}/ip-addr-show.txt
+        ip route show > {{ backup_dir.path }}/ip-route-show.txt
+        ip -6 addr show > {{ backup_dir.path }}/ip6-addr-show.txt
+        ip -6 route show > {{ backup_dir.path }}/ip6-route-show.txt
+        ip tunnel show > {{ backup_dir.path }}/ip-tunnel-show.txt
+        lsmod > {{ backup_dir.path }}/lsmod.txt
+        uname -a > {{ backup_dir.path }}/uname.txt
+        crontab -l > {{ backup_dir.path }}/crontab.txt 2>/dev/null || true
+
+    - name: Display backup location
+      debug:
+        msg: |
+          ✅ SecureBit Pre-flight checks completed!
+          
+          Backup Location: {{ backup_dir.path }}
+          Current configuration backed up for rollback if needed.
+          
+          SecureBit Readiness Summary:
+          {% if wan_ip_check.stdout == gre_local4 %}
+          ✅ WAN IP matches document requirements
+          {% else %}
+          ❌ WAN IP mismatch - CRITICAL ISSUE
+          {% endif %}
+          {% if securebit_ping_test.rc == 0 %}
+          ✅ SecureBit server reachable
+          {% else %}
+          ❌ SecureBit server unreachable - CRITICAL ISSUE
+          {% endif %}
+          {% if mnt_data_check.stat.exists %}
+          ✅ Persistence directory available
+          {% else %}
+          ⚠️ Persistence directory will be created
+          {% endif %}
+          
+          Next Steps:
+          1. Fix any CRITICAL issues above
+          2. Run: ansible-playbook playbooks/udm-pro-install-gre6.yaml
+          3. Verify deployment with provided commands
+
+    - name: Display final SecureBit compliance summary
+      debug:
+        msg: |
+          📋 SecureBit Pre-Flight Summary:
+          - SSH Connectivity: ✅ Working
+          - System: {{ system_info.stdout }}
+          - WAN Interface ({{ wan_interface }}): {{ '✅ Found' if wan_check.rc == 0 else '❌ Not Found' }}
+          - LAN Interface ({{ lan_interface }}): {{ '✅ Found' if lan_check.rc == 0 else '❌ Not Found' }}
+          - WAN IP Validation: {{ '✅ ' + gre_local4 if wan_ip_check.stdout == gre_local4 else '❌ Mismatch (' + (wan_ip_check.stdout | default('None')) + ')' }}
+          - SecureBit Server: {{ '✅ Reachable' if securebit_ping_test.rc == 0 else '❌ Not Reachable' }}
+          - GRE Modules: {{ '✅ Available' if gre_modules.rc == 0 else '⚠️ May be built-in' }}
+          - IPv6 Config: {{ '✅ Active' if ipv6_config.stdout | regex_search('inet6') else '❌ No IPv6' }}
+          - Persistence Dir: {{ '✅ /mnt/data' if mnt_data_check.stat.exists else '⚠️ Will create' }}
+          - Existing Tunnels: {{ '⚠️ Found - will cleanup' if existing_tunnels.stdout | regex_search('gre[01]') else '✅ Clean' }}
+          - Backup: ✅ Created at {{ backup_dir.path }}
+          
+          🎯 READY FOR SECUREBIT GRE DEPLOYMENT

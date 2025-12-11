@@ -1,0 +1,82 @@
+---
+- name: Test UDM Pro Connectivity and Interface Detection
+  hosts: udm_pro
+  gather_facts: true
+  become: true
+  vars_files:
+    - ../group_vars/udm-pro.yaml
+
+  tasks:
+    - name: Basic connectivity test
+      ansible.builtin.ping:
+
+    - name: Display system information
+      ansible.builtin.debug:
+        msg: |
+          System Info:
+          - Hostname: {{ ansible_hostname }}
+          - OS: {{ ansible_distribution }} {{ ansible_distribution_version }}
+          - Kernel: {{ ansible_kernel }}
+
+    - name: List all network interfaces
+      ansible.builtin.command: ip link show
+      register: all_interfaces
+      changed_when: false
+
+    - name: Display available interfaces
+      ansible.builtin.debug:
+        msg: |
+          Available Network Interfaces:
+          {{ all_interfaces.stdout }}
+
+    - name: Check configured WAN interface {{ wan_interface }}
+      ansible.builtin.command: ip addr show {{ wan_interface }}
+      register: wan_interface_status
+      failed_when: false
+      changed_when: false
+
+    - name: Display WAN interface status
+      ansible.builtin.debug:
+        msg: |
+          WAN Interface ({{ wan_interface }}) Status:
+          {{ wan_interface_status.stdout | default('Interface not found') }}
+
+    - name: Get current WAN IP address
+      ansible.builtin.command: ip addr show {{ wan_interface }} | grep "inet " | awk '{print $2}' | cut -d/ -f1 | head -1
+      register: current_wan_ip
+      failed_when: false
+      changed_when: false
+
+    - name: Display WAN IP information
+      ansible.builtin.debug:
+        msg: |
+          Current WAN IP: {{ current_wan_ip.stdout | default('Not assigned') }}
+          {% if current_wan_ip.stdout is defined %}
+          {% if current_wan_ip.stdout | regex_search('^(10\\.|172\\.(1[6-9]|2[0-9]|3[01])\\.|192\\.168\\.)') %}
+          WARNING: Private IP detected - NAT may interfere with GRE tunnel
+          {% else %}
+          OK: Public IP detected
+          {% endif %}
+          {% endif %}
+
+    - name: Check if GRE kernel module is available
+      ansible.builtin.command: lsmod | grep gre
+      register: gre_module_check
+      failed_when: false
+      changed_when: false
+
+    - name: Display GRE module status
+      ansible.builtin.debug:
+        msg: |
+          GRE Kernel Module: {{ 'Found' if gre_module_check.rc == 0 else 'Not found (may be built-in)' }}
+
+    - name: Test basic internet connectivity
+      ansible.builtin.command: ping -c 2 8.8.8.8
+      register: internet_test
+      failed_when: false
+      changed_when: false
+
+    - name: Display internet connectivity
+      ansible.builtin.debug:
+        msg: |
+          Internet Connectivity: {{ 'OK' if internet_test.rc == 0 else 'FAILED' }}

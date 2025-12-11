@@ -1,0 +1,45 @@
+# Ansible sensitive configurations
+group_vars/*-secret.yaml
+host_vars/*-secret.yaml
+
+# NEW: Single secrets file (DO NOT COMMIT) - ONLY ONE FILE WITH ALL SENSITIVE DATA
+inventory/host_vars/udm-pro.yaml
+
+# SSH configurations
+ssh-config-*
+test-ssh-config
+
+# Temporary files
+*.tmp
+*.log
+.DS_Store
+.vscode/
+
+# Ansible artifacts
+*.retry
+.ansible/
+
+# Backup files
+*~
+*.bak
+*.orig
+
+# IDE files
+.idea/
+*.swp
+*.swo
+
+# Local testing
+agent-toml-test
+
+# Development and documentation files
+LLM_RULES.md
+PROJECT_PURPOSE.md
+PROJECT_STRUCTURE.md
+GITHUB_DEPLOYMENT.md
+CHANGELOG.md
+README-UDM-PRO.md
+NanoPi R2S/
+docs/ARCHITECTURE.md
+docs/IMPLEMENTATION_STATUS.md
+docs/TROUBLESHOOTING.md

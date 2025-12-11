@@ -1,0 +1,165 @@
+#!/bin/bash
+# GRE IPv6 Tunnel Setup Script for UDM Pro
+# Migrated to gre-ipv6 interface to avoid conflicts
+
+set -euo pipefail
+
+# Configuration variables from Ansible
+GRE_REMOTE="{{ gre_remote4 }}"
+GRE_LOCAL_IPV4="{{ gre_local4 }}"
+GRE_REMOTE_IPV4="{{ gre_remote4 }}"
+GRE_LOCAL_IPV6="{{ tun_local6 | regex_replace('/.*$', '') }}"
+GRE_REMOTE_IPV6="{{ tun_remote6 | regex_replace('/.*$', '') }}"
+GRE_IFACE="{{ gre_interface }}"
+TUN_LOCAL6="{{ tun_local6 }}"
+TUN_REMOTE6="{{ tun_remote6 }}"
+ROUTED_PREFIX="{{ routed_prefix }}"
+LAN_IFACE="{{ lan_interface }}"
+WAN_IFACE="{{ wan_interface }}"
+LOG_FILE="{{ log_file }}"
+
+# Logging function
+log() {
+    echo "[$(date '+%Y-%m-%d %H:%M:%S')] $1" | tee -a "$LOG_FILE"
+}
+
+# Remove existing GRE tunnels
+remove_existing_gre() {
+    log "Removing existing GRE tunnels..."
+    
+    # Remove any existing gre-ipv6 tunnel
+    if ip link show "$GRE_IFACE" &>/dev/null; then
+        log "Removing existing $GRE_IFACE interface"
+        ip link del "$GRE_IFACE"
+    fi
+    
+    # Remove old gre6 tunnel (migration cleanup)
+    if ip link show "gre6" &>/dev/null; then
+        log "Removing old gre6 interface (migration cleanup)"
+        ip link del "gre6"
+    fi
+    
+    # UDM Pro kernel workaround: neuter gre0 (cannot be permanently deleted)
+    if ip link show gre0 &>/dev/null; then
+        log "Neutering gre0 interface (kernel workaround)"
+        ip link set gre0 down 2>/dev/null || true
+        ip addr flush dev gre0 2>/dev/null || true
+    fi
+    
+    log "Existing GRE tunnels removed"
+}
+
+# Create the GRE tunnel
+create_gre_tunnel() {
+    log "Creating GRE tunnel: $GRE_LOCAL_IPV4 -> $GRE_REMOTE_IPV4"
+    
+    # Create GRE tunnel with proper parameters
+    ip tunnel add "$GRE_IFACE" mode gre local "$GRE_LOCAL_IPV4" remote "$GRE_REMOTE_IPV4" ttl 255
+    ip link set "$GRE_IFACE" up
+    ip addr add "{{ gre_inner_local4 }}" dev "$GRE_IFACE"
+    ip addr add "{{ tun_local6 }}" dev "$GRE_IFACE"
+    
+    # Add critical IPv6 routes for routed /48 and default gateway
+    log "Adding IPv6 routes for routed prefix and default gateway"
+    ip -6 route add "{{ routed_prefix }}" dev "$GRE_IFACE"
+    ip -6 route add default via "{{ tun_remote6 | regex_replace('/.*$', '') }}" dev "$GRE_IFACE"
+    
+    log "GRE tunnel created successfully with IPv6 routing"
+}
+
+# Configure IPv6 routing
+configure_ipv6_routing() {
+    log "Configuring IPv6 routing for multi-VLAN setup"
+    
+    # Enable IPv6 forwarding
+    sysctl -w net.ipv6.conf.all.forwarding=1
+    
+    # Clean up old 2001:67c:104d prefixes from all VLANs
+    log "Cleaning up old 2001:67c:104d prefixes from VLAN interfaces"
+    {% for vlan in vlan_interfaces %}
+    if ip link show {{ vlan.name }} >/dev/null 2>&1; then
+        log "Flushing old 2001:67c:104d prefixes from {{ vlan.name }}"
+        ip -6 addr flush dev {{ vlan.name }} scope global 2>/dev/null || true
+    fi
+    {% endfor %}
+    
+    # Assign IPv6 subnets to all VLAN interfaces
+    log "Assigning IPv6 subnets to VLAN interfaces"
+    {% for vlan in vlan_interfaces %}
+    if ip link show {{ vlan.name }} >/dev/null 2>&1; then
+        VLAN_HEX=$(printf '%x' {{ vlan.vlan_num }})
+        VLAN_IPV6="{{ routed_prefix | regex_replace('/48$', '') | regex_replace('::$', '') }}:$VLAN_HEX::1/64"
+        
+        log "Assigning $VLAN_IPV6 to {{ vlan.name }} (VLAN {{ vlan.vlan_num }} = hex $VLAN_HEX)"
+        ip -6 addr add "$VLAN_IPV6" dev {{ vlan.name }}
+    else
+        log "VLAN interface {{ vlan.name }} not found - skipping"
+    fi
+    {% endfor %}
+    
+    # Configure firewall rules for IPv6 forwarding
+    log "Configuring IPv6 firewall rules for all VLANs"
+    {% for vlan in vlan_interfaces %}
+    if ip link show {{ vlan.name }} >/dev/null 2>&1; then
+        ip6tables -w -I FORWARD -i {{ vlan.name }} -o "$GRE_IFACE" -j ACCEPT
+        ip6tables -w -I FORWARD -i "$GRE_IFACE" -o {{ vlan.name }} -j ACCEPT
+        ip6tables -w -I UBIOS_LAN_WAN_USER -i {{ vlan.name }} -o "$GRE_IFACE" -j ACCEPT
+    fi
+    {% endfor %}
+    
+    # Add critical IPv6 firewall rules for outbound traffic from UDM Pro itself
+    log "Adding IPv6 firewall rules for outbound traffic from UDM Pro"
+    ip6tables -w -I OUTPUT -o "$GRE_IFACE" -j ACCEPT
+    ip6tables -w -I UBIOS_LOCAL_WAN_USER -o "$GRE_IFACE" -j ACCEPT
+    
+    # Force UDM source routing through GRE tunnel (firmware workaround)
+    log "Adding explicit source routing rules for UDM host traffic"
+    ip -6 rule add from "{{ tun_local6 | regex_replace('/.*$', '') }}" table 100 priority 100
+    ip -6 route add table 100 default via "{{ tun_remote6 | regex_replace('/.*$', '') }}" dev "$GRE_IFACE"
+    
+    # Add rules for all VLAN subnets to ensure UDM can reach them via proper routing
+    {% for vlan in vlan_interfaces %}
+    ip -6 rule add from "{{ routed_prefix | regex_replace('/48$', '') | regex_replace('::$', '') }}:$(printf '%x' {{ vlan.vlan_num }})::1" table 100 priority 101
+    {% endfor %}
+    
+    log "Multi-VLAN IPv6 routing configured successfully"
+}
+
+# Test connectivity
+test_connectivity() {
+    log "Testing IPv6 connectivity to GRE endpoint..."
+    
+    if ping6 -c 3 -W 5 "$GRE_REMOTE_IPV6" &>/dev/null; then
+        log "✅ IPv6 connectivity to GRE endpoint: OK"
+        return 0
+    else
+        log "❌ IPv6 connectivity to GRE endpoint: FAILED"
+        return 1
+    fi
+}
+
+# Main execution
+main() {
+    log "Starting GRE IPv6 tunnel setup"
+    
+    # Remove existing tunnels
+    remove_existing_gre
+    
+    # Create GRE tunnel
+    create_gre_tunnel
+    
+    # Configure IPv6 routing
+    configure_ipv6_routing
+    
+    # Test connectivity
+    if test_connectivity; then
+        log "✅ GRE IPv6 tunnel setup completed successfully"
+        exit 0
+    else
+        log "❌ GRE IPv6 tunnel setup completed with connectivity issues"
+        exit 1
+    fi
+}
+
+# Run main function
+main "$@"

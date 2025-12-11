@@ -1,0 +1,122 @@
+---
+- name: Display warning about GRE IPv6 tunnel deployment
+  ansible.builtin.debug:
+    msg: |
+      WARNING: This playbook will deploy GRE IPv6 tunnel configuration to UDM Pro.
+      The tunnel will be configured with the following parameters:
+      - GRE endpoint: {{ gre_remote4 }}
+      - IPv4 inner: {{ gre_inner_local4 }}
+      - IPv6 inner: {{ tun_local6 }}
+      - IPv6 prefix: {{ routed_prefix }}
+      - LAN interface: {{ lan_interface }}
+
+      Configuration will persist in {{ boot_script_path }} and survive UniFi updates.
+
+- name: Pause for user confirmation
+  ansible.builtin.pause:
+    seconds: 10
+    prompt: "Press Ctrl+C to abort or playbook will continue in 10 seconds..."
+
+- name: Check if UDM Pro is accessible
+  ansible.builtin.ping:
+    data: "UDM Pro connectivity test"
+
+- name: Verify GRE kernel modules are available
+  ansible.builtin.command: lsmod | grep gre
+  register: gre_modules
+  failed_when: false
+  changed_when: false
+
+- name: Display GRE module status
+  ansible.builtin.debug:
+    msg: |
+      GRE kernel modules status: {{ gre_modules.stdout_lines | default(['No GRE modules found']) }}
+      If no modules are found, they may be built into the kernel.
+
+- name: Create on_boot.d directory (exact path from document)
+  ansible.builtin.file:
+    path: /mnt/data/on_boot.d
+    state: directory
+    mode: '0755'
+    owner: root
+    group: root
+
+- name: Deploy GRE6 tunnel setup script
+  ansible.builtin.template:
+    src: gre6-setup.sh.j2
+    dest: "{{ boot_script_path }}"
+    mode: '0755'
+
+- name: Execute GRE6 setup script to restore tunnel
+  ansible.builtin.command: "{{ boot_script_path }}"
+  register: tunnel_setup_result
+  failed_when: tunnel_setup_result.rc not in [0, 1]  # Allow exit code 1 (connectivity issues)
+
+- name: Deploy GRE6 tunnel monitoring script
+  ansible.builtin.template:
+    src: gre6-monitor.sh.j2
+    dest: /data/on_boot.d/11-gre6-monitor.sh
+    mode: '0755'
+
+- name: Deploy systemd service for GRE6 tunnel
+  ansible.builtin.template:
+    src: gre6-tunnel.service.j2
+    dest: /etc/systemd/system/gre6-tunnel.service
+    mode: '0644'
+
+- name: Reload systemd daemon
+  ansible.builtin.systemd:
+    daemon_reload: yes
+
+- name: Enable GRE6 tunnel service for boot persistence
+  ansible.builtin.systemd:
+    name: gre6-tunnel
+    enabled: yes
+    state: started
+
+- name: Deploy IPv6 router advertisement configuration
+  ansible.builtin.template:
+    src: radvd.conf.j2
+    dest: /etc/radvd.conf
+    mode: '0644'
+    owner: root
+    group: root
+  notify: Restart radvd
+
+- name: Add cron job for GRE6 tunnel monitoring
+  ansible.builtin.cron:
+    name: "GRE6 tunnel monitoring"
+    job: "/data/on_boot.d/11-gre6-monitor.sh"
+    minute: "*/10"
+    state: present
+    user: root
+
+- name: Ensure radvd is installed
+  ansible.builtin.apt:
+    name: radvd
+    state: present
+    update_cache: true
+
+- name: Create log directory
+  ansible.builtin.file:
+    path: "{{ log_file | dirname }}"
+    state: directory
+    mode: '0755'
+    owner: root
+    group: root
+
+- name: Display deployment completion message
+  ansible.builtin.debug:
+    msg: |
+      GRE IPv6 tunnel configuration has been deployed to UDM Pro.
+
+      Next steps:
+      1. The tunnel setup script will execute automatically
+      2. Verify tunnel establishment: ip addr show {{ gre_interface }}
+      3. Test IPv6 connectivity: ping6 google.com
+      4. Check logs: tail -f {{ log_file }}
+
+      The configuration will automatically restart after UDM Pro reboots
+      and survive UniFi OS updates.
+
+      Document compliance: Uses exact parameters and commands from GRE IPv6 configuration

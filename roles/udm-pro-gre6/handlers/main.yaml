@@ -1,0 +1,11 @@
+---
+- name: Execute GRE setup script
+  ansible.builtin.command: "{{ boot_script_path }}"
+
+- name: Restart radvd
+  ansible.builtin.systemd:
+    name: radvd
+    state: restarted
+  async: 30
+  poll: 0
+  changed_when: false

@@ -1,0 +1,11 @@
+# UDM Pro Inventory Configuration
+# Copy this file to udm-pro-hosts.yaml (no changes needed - IP comes from secrets.yaml)
+
+all:
+  children:
+    udm_pro:
+      hosts:
+        udm-pro-gateway:
+          ansible_user: "root"                # SSH user (must be root for UDM Pro)
+          ansible_port: 22                    # SSH port (default 22)
+          # ansible_ssh_private_key_file: "~/.ssh/udm_pro_key"  # Optional: specify SSH key path
