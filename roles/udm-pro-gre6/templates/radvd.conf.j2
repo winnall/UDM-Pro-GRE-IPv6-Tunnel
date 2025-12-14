@@ -1,6 +1,8 @@
 # IPv6 Router Advertisement Configuration
 # This file configures radvd to advertise the routed prefix to LAN clients
 
+{% set base_prefix = routed_prefix | regex_replace('/48$', '') | regex_replace('::$', '') %}
+
 interface br0 {
     AdvSendAdvert on;
     AdvManagedFlag off;
@@ -8,17 +10,17 @@ interface br0 {
     AdvDefaultLifetime 600;
     
     # Advertise routed /48 prefix for main LAN
-    prefix {{ routed_prefix | regex_replace('/48$', '') }}::/64 {
+    prefix {{ base_prefix }}::/64 {
         AdvOnLink on;
         AdvAutonomous on;
         AdvRouterAddr on;
-    }
-    
-    # DNS servers - include provider endpoint and local DNS
-    RDNSS {{ tun_remote6 | regex_replace('/126$', '') }} {{ routed_prefix | regex_replace('/48$', '') }}::1 {
-        AdvRDNSSPreference 8;
     };
-}
+    
+    # DNS servers - OpenDNS filtered
+    RDNSS {{ dns_servers | join(' ') }} {{ base_prefix }}::1 {
+        AdvRDNSSLifetime 600;
+    };
+};
 
 interface br8 {
     AdvSendAdvert on;
@@ -27,16 +29,16 @@ interface br8 {
     AdvDefaultLifetime 600;
     
     # Advertise routed /48 prefix for VLAN 8
-    prefix {{ routed_prefix | regex_replace('/48$', '') }}:8::/64 {
+    prefix {{ base_prefix }}:8::/64 {
         AdvOnLink on;
         AdvAutonomous on;
         AdvRouterAddr on;
-    }
-    
-    RDNSS {{ tun_remote6 | regex_replace('/126$', '') }} {{ routed_prefix | regex_replace('/48$', '') }}::1 {
-        AdvRDNSSPreference 8;
     };
-}
+    
+    RDNSS {{ dns_servers | join(' ') }} {{ base_prefix }}:8::1 {
+        AdvRDNSSLifetime 600;
+    };
+};
 
 interface br24 {
     AdvSendAdvert on;
@@ -45,16 +47,16 @@ interface br24 {
     AdvDefaultLifetime 600;
     
     # Advertise routed /48 prefix for VLAN 24
-    prefix {{ routed_prefix | regex_replace('/48$', '') }}:18::/64 {
+    prefix {{ base_prefix }}:18::/64 {
         AdvOnLink on;
         AdvAutonomous on;
         AdvRouterAddr on;
-    }
-    
-    RDNSS {{ tun_remote6 | regex_replace('/126$', '') }} {{ routed_prefix | regex_replace('/48$', '') }}::1 {
-        AdvRDNSSPreference 8;
     };
-}
+    
+    RDNSS {{ dns_servers | join(' ') }} {{ base_prefix }}:18::1 {
+        AdvRDNSSLifetime 600;
+    };
+};
 
 interface br32 {
     AdvSendAdvert on;
@@ -63,16 +65,16 @@ interface br32 {
     AdvDefaultLifetime 600;
     
     # Advertise routed /48 prefix for VLAN 32
-    prefix {{ routed_prefix | regex_replace('/48$', '') }}:20::/64 {
+    prefix {{ base_prefix }}:20::/64 {
         AdvOnLink on;
         AdvAutonomous on;
         AdvRouterAddr on;
-    }
-    
-    RDNSS {{ tun_remote6 | regex_replace('/126$', '') }} {{ routed_prefix | regex_replace('/48$', '') }}::1 {
-        AdvRDNSSPreference 8;
     };
-}
+    
+    RDNSS {{ dns_servers | join(' ') }} {{ base_prefix }}:20::1 {
+        AdvRDNSSLifetime 600;
+    };
+};
 
 interface br48 {
     AdvSendAdvert on;
@@ -81,16 +83,16 @@ interface br48 {
     AdvDefaultLifetime 600;
     
     # Advertise routed /48 prefix for VLAN 48
-    prefix {{ routed_prefix | regex_replace('/48$', '') }}:30::/64 {
+    prefix {{ base_prefix }}:30::/64 {
         AdvOnLink on;
         AdvAutonomous on;
         AdvRouterAddr on;
-    }
-    
-    RDNSS {{ tun_remote6 | regex_replace('/126$', '') }} {{ routed_prefix | regex_replace('/48$', '') }}::1 {
-        AdvRDNSSPreference 8;
     };
-}
+    
+    RDNSS {{ dns_servers | join(' ') }} {{ base_prefix }}:30::1 {
+        AdvRDNSSLifetime 600;
+    };
+};
 
 interface br56 {
     AdvSendAdvert on;
@@ -99,16 +101,16 @@ interface br56 {
     AdvDefaultLifetime 600;
     
     # Advertise routed /48 prefix for VLAN 56
-    prefix {{ routed_prefix | regex_replace('/48$', '') }}:38::/64 {
+    prefix {{ base_prefix }}:38::/64 {
         AdvOnLink on;
         AdvAutonomous on;
         AdvRouterAddr on;
-    }
-    
-    RDNSS {{ tun_remote6 | regex_replace('/126$', '') }} {{ routed_prefix | regex_replace('/48$', '') }}::1 {
-        AdvRDNSSPreference 8;
     };
-}
+    
+    RDNSS {{ dns_servers | join(' ') }} {{ base_prefix }}:38::1 {
+        AdvRDNSSLifetime 600;
+    };
+};
 
 interface br64 {
     AdvSendAdvert on;
@@ -117,16 +119,16 @@ interface br64 {
     AdvDefaultLifetime 600;
     
     # Advertise routed /48 prefix for VLAN 64
-    prefix {{ routed_prefix | regex_replace('/48$', '') }}:40::/64 {
+    prefix {{ base_prefix }}:40::/64 {
         AdvOnLink on;
         AdvAutonomous on;
         AdvRouterAddr on;
-    }
-    
-    RDNSS {{ tun_remote6 | regex_replace('/126$', '') }} {{ routed_prefix | regex_replace('/48$', '') }}::1 {
-        AdvRDNSSPreference 8;
     };
-}
+    
+    RDNSS {{ dns_servers | join(' ') }} {{ base_prefix }}:40::1 {
+        AdvRDNSSLifetime 600;
+    };
+};
 
 interface br72 {
     AdvSendAdvert on;
@@ -135,16 +137,16 @@ interface br72 {
     AdvDefaultLifetime 600;
     
     # Advertise routed /48 prefix for VLAN 72
-    prefix {{ routed_prefix | regex_replace('/48$', '') }}:48::/64 {
+    prefix {{ base_prefix }}:48::/64 {
         AdvOnLink on;
         AdvAutonomous on;
         AdvRouterAddr on;
-    }
-    
-    RDNSS {{ tun_remote6 | regex_replace('/126$', '') }} {{ routed_prefix | regex_replace('/48$', '') }}::1 {
-        AdvRDNSSPreference 8;
     };
-}
+    
+    RDNSS {{ dns_servers | join(' ') }} {{ base_prefix }}:48::1 {
+        AdvRDNSSLifetime 600;
+    };
+};
 
 interface br104 {
     AdvSendAdvert on;
@@ -153,16 +155,16 @@ interface br104 {
     AdvDefaultLifetime 600;
     
     # Advertise routed /48 prefix for VLAN 104
-    prefix {{ routed_prefix | regex_replace('/48$', '') }}:68::/64 {
+    prefix {{ base_prefix }}:68::/64 {
         AdvOnLink on;
         AdvAutonomous on;
         AdvRouterAddr on;
-    }
-    
-    RDNSS {{ tun_remote6 | regex_replace('/126$', '') }} {{ routed_prefix | regex_replace('/48$', '') }}::1 {
-        AdvRDNSSPreference 8;
     };
-}
+    
+    RDNSS {{ dns_servers | join(' ') }} {{ base_prefix }}:68::1 {
+        AdvRDNSSLifetime 600;
+    };
+};
 
 interface br160 {
     AdvSendAdvert on;
@@ -171,13 +173,13 @@ interface br160 {
     AdvDefaultLifetime 600;
     
     # Advertise routed /48 prefix for VLAN 160
-    prefix {{ routed_prefix | regex_replace('/48$', '') }}:a0::/64 {
+    prefix {{ base_prefix }}:a0::/64 {
         AdvOnLink on;
         AdvAutonomous on;
         AdvRouterAddr on;
-    }
-    
-    RDNSS {{ tun_remote6 | regex_replace('/126$', '') }} {{ routed_prefix | regex_replace('/48$', '') }}::1 {
-        AdvRDNSSPreference 8;
     };
-}
+    
+    RDNSS {{ dns_servers | join(' ') }} {{ base_prefix }}:a0::1 {
+        AdvRDNSSLifetime 600;
+    };
+};

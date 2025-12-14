@@ -1,0 +1,104 @@
+---
+- name: Configure OpenDNS IPv6 servers per VLAN on UDM Pro
+  hosts: udm-pro
+  become: yes
+  vars:
+    unifi_controller_url: "https://localhost"
+    unifi_api_path: "/proxy/network/api"
+    opendns_ipv6_servers:
+      - "2620:119:35::35"
+      - "2620:119:53::53"
+    vlan_networks:
+      - name: "LAN"
+        vlan_id: 4
+        interface: "br0"
+      - name: "VLAN 8"
+        vlan_id: 8
+        interface: "br8"
+      - name: "VLAN 24"
+        vlan_id: 24
+        interface: "br24"
+      - name: "VLAN 32"
+        vlan_id: 32
+        interface: "br32"
+      - name: "VLAN 48"
+        vlan_id: 48
+        interface: "br48"
+      - name: "VLAN 56"
+        vlan_id: 56
+        interface: "br56"
+      - name: "VLAN 64"
+        vlan_id: 64
+        interface: "br64"
+      - name: "VLAN 72"
+        vlan_id: 72
+        interface: "br72"
+      - name: "VLAN 104"
+        vlan_id: 104
+        interface: "br104"
+      - name: "VLAN 160"
+        vlan_id: 160
+        interface: "br160"
+
+  tasks:
+    - name: Get all network configurations using API key
+      uri:
+        url: "{{ unifi_controller_url }}{{ unifi_api_path }}/s/default/rest/networkconf"
+        method: GET
+        headers:
+          x-api-key: "{{ unifi_api_key }}"
+          Content-Type: "application/json"
+        validate_certs: no
+      register: network_configs
+      delegate_to: "{{ inventory_hostname }}"
+
+    - name: Find network IDs for target VLANs
+      set_fact:
+        vlan_network_ids: "{{ vlan_network_ids | default({}) | combine({item.name: network_id}) }}"
+      vars:
+        network_id: "{{ network_configs.json | selectattr('name', 'equalto', item.name) | map(attribute='_id') | first }}"
+      loop: "{{ vlan_networks }}"
+      when: network_configs.json | selectattr('name', 'equalto', item.name) | list | length > 0
+
+    - name: Get full network configuration for each VLAN
+      uri:
+        url: "{{ unifi_controller_url }}{{ unifi_api_path }}/s/default/rest/networkconf/{{ item.value }}"
+        method: GET
+        headers:
+          x-api-key: "{{ unifi_api_key }}"
+          Content-Type: "application/json"
+        validate_certs: no
+      register: vlan_network_configs
+      loop: "{{ vlan_network_ids | dict2items }}"
+      delegate_to: "{{ inventory_hostname }}"
+
+    - name: Configure IPv6 DNS servers for each VLAN
+      uri:
+        url: "{{ unifi_controller_url }}{{ unifi_api_path }}/s/default/rest/networkconf/{{ item.item.value }}"
+        method: PUT
+        headers:
+          x-api-key: "{{ unifi_api_key }}"
+          Content-Type: "application/json"
+        body_format: json
+        body: "{{ item.json | combine({'ipv6_dns_1': opendns_ipv6_servers[0], 'ipv6_dns_2': opendns_ipv6_servers[1], 'ipv6_dns_3': '', 'ipv6_dns_4': ''}) }}"
+        validate_certs: no
+        status_code: [200]
+      register: dns_update_result
+      loop: "{{ vlan_network_configs.results }}"
+      retries: 3
+      delay: 2
+      delegate_to: "{{ inventory_hostname }}"
+
+    - name: Display DNS update results
+      debug:
+        msg: "Updated DNS for {{ item.item.key }}: {{ item.status }}"
+      loop: "{{ dns_update_result.results }}"
+
+    - name: Logout from UniFi Controller
+      uri:
+        url: "{{ unifi_controller_url }}{{ unifi_api_path }}/logout"
+        method: POST
+        headers:
+          Cookie: "{{ unifi_cookies }}"
+        validate_certs: no
+      ignore_errors: yes

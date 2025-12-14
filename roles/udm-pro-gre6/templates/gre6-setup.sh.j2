@@ -88,7 +88,7 @@ configure_ipv6_routing() {
     {% for vlan in vlan_interfaces %}
     if ip link show {{ vlan.name }} >/dev/null 2>&1; then
         VLAN_HEX=$(printf '%x' {{ vlan.vlan_num }})
-        VLAN_IPV6="{{ routed_prefix | regex_replace('/48$', '') | regex_replace('::$', '') }}:$VLAN_HEX::1/64"
+        VLAN_IPV6="{{ routed_prefix | regex_replace('/48$', '') }}:$VLAN_HEX::1/64"
         
         log "Assigning $VLAN_IPV6 to {{ vlan.name }} (VLAN {{ vlan.vlan_num }} = hex $VLAN_HEX)"
         ip -6 addr add "$VLAN_IPV6" dev {{ vlan.name }}
@@ -114,12 +114,12 @@ configure_ipv6_routing() {
     
     # Force UDM source routing through GRE tunnel (firmware workaround)
     log "Adding explicit source routing rules for UDM host traffic"
-    ip -6 rule add from "{{ tun_local6 | regex_replace('/.*$', '') }}" table 100 priority 100
-    ip -6 route add table 100 default via "{{ tun_remote6 | regex_replace('/.*$', '') }}" dev "$GRE_IFACE"
+    ip -6 rule add from "{{ tun_local6 | regex_replace('/.*$', '') }}" table 100 priority 100 || true
+    ip -6 route add table 100 default via "{{ tun_remote6 | regex_replace('/.*$', '') }}" dev "$GRE_IFACE" || true
     
     # Add rules for all VLAN subnets to ensure UDM can reach them via proper routing
     {% for vlan in vlan_interfaces %}
-    ip -6 rule add from "{{ routed_prefix | regex_replace('/48$', '') | regex_replace('::$', '') }}:$(printf '%x' {{ vlan.vlan_num }})::1" table 100 priority 101
+    ip -6 rule add from "{{ routed_prefix | regex_replace('/48$', '') }}:$(printf '%x' {{ vlan.vlan_num }})::1" table 100 priority 101 || true
     {% endfor %}
     
     log "Multi-VLAN IPv6 routing configured successfully"

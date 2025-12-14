@@ -38,8 +38,8 @@ vlans:
 
 # IPv6 DNS Servers (optional)
 dns_servers:
-  - "2001:4860:4860::8888"
-  - "2001:4860:4860::8844"
+  - "2620:119:35::35"
+  - "2620:119:53::53"
 
 # Monitoring Configuration
 monitor_interval: 5                                 # Minutes between health checks
